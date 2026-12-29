@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use zed_extension_api::{
     self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
@@ -179,8 +178,8 @@ impl Extension for ZlintExtension {
                 "Python 3 is required to run the ZLint language server wrapper.".to_string()
             })?;
 
-        // Write the embedded python wrapper script to a predictable runtime path
-        let script_path = format!("{}/.zlint-zed-lsp.py", env::temp_dir().to_string_lossy());
+        // Write the embedded python wrapper script to the worktree root directory
+        let script_path = format!("{}/.zlint-zed-lsp.py", worktree.root_path());
         fs::write(&script_path, LISP_PYTHON_WRAPPER).map_err(|e| e.to_string())?;
 
         Ok(Command {
