@@ -52,10 +52,12 @@ def lint_file(p):
         log(f"File does not exist: {p}")
         return []
 
-    log(f"Running zlint on {p} with cwd={worktree_root}")
+    log(f"Running zlint via stdin on {p} with root={worktree_root}")
     try:
+        # zlint takes root dir as positional argument and filepaths via stdin with --stdin (-S)
         res = subprocess.run(
-            [zlint_bin, "--format", "json", p],
+            [zlint_bin, "--format", "json", "--stdin", worktree_root],
+            input=p + "\n",
             cwd=worktree_root,
             capture_output=True,
             text=True,
