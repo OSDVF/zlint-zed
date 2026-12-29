@@ -1,5 +1,7 @@
+use std::env;
 use zed_extension_api::{
-    self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
+    self as zed, Command, Extension, LanguageServerId, Result, Worktree, node_binary_path,
+    settings::LspSettings,
 };
 
 struct ZlintExtension {}
@@ -30,13 +32,16 @@ impl Extension for ZlintExtension {
                 .unwrap_or_else(|| "zlint".to_string())
         };
 
-        let lsp_binary = worktree
-            .which("zlint-lsp")
-            .unwrap_or_else(|| "zlint-lsp".to_string());
+        let node_path = node_binary_path()?;
+        let script_path = env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join("zlint-lsp.js")
+            .to_string_lossy()
+            .to_string();
 
         Ok(Command {
-            command: lsp_binary,
-            args: vec![zlint_bin],
+            command: node_path,
+            args: vec![script_path, zlint_bin],
             env: Default::default(),
         })
     }
