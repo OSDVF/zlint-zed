@@ -1,4 +1,3 @@
-use std::env;
 use zed_extension_api::{
     self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
 };
@@ -17,7 +16,7 @@ impl Extension for ZlintExtension {
     ) -> Result<Command> {
         let settings = LspSettings::for_worktree(language_server_id.as_ref(), worktree)?;
 
-        let zlint_path = if let Some(ref binary) = settings.binary {
+        let zlint_bin = if let Some(ref binary) = settings.binary {
             if let Some(ref path) = binary.path {
                 path.clone()
             } else {
@@ -31,22 +30,13 @@ impl Extension for ZlintExtension {
                 .unwrap_or_else(|| "zlint".to_string())
         };
 
-        let python_path = worktree
-            .which("python3")
-            .or_else(|| worktree.which("python"))
-            .ok_or_else(|| {
-                "Python 3 is required to run the ZLint language server wrapper.".to_string()
-            })?;
-
-        let script_path = env::current_dir()
-            .map_err(|e| e.to_string())?
-            .join("zlint-lsp.py")
-            .to_string_lossy()
-            .to_string();
+        let lsp_binary = worktree
+            .which("zlint-lsp")
+            .unwrap_or_else(|| "zlint-lsp".to_string());
 
         Ok(Command {
-            command: python_path,
-            args: vec![script_path, zlint_path],
+            command: lsp_binary,
+            args: vec![zlint_bin],
             env: Default::default(),
         })
     }

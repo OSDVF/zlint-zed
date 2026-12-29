@@ -2,7 +2,7 @@
 
 [ZLint](https://github.com/DonIsaac/zlint) is an opinionated linter for the Zig programming language, designed with custom semantic analysis and fast performance.
 
-This Zed extension integrates ZLint into the [Zed code editor](https://zed.dev).
+This Zed extension integrates ZLint into the [Zed code editor](https://zed.dev) using a pure Rust LSP wrapper.
 
 ## Installation
 
@@ -15,7 +15,12 @@ This Zed extension integrates ZLint into the [Zed code editor](https://zed.dev).
      ```ps1
      Invoke-WebRequest -Uri "https://raw.githubusercontent.com/DonIsaac/zlint/refs/heads/main/tasks/install.ps1" | Invoke-Expression
      ```
-2. Install the ZLint extension from Zed's extension gallery or load it locally as a dev extension.
+
+2. Build and install the Rust LSP wrapper (`zlint-lsp`):
+   ```sh
+   cargo install --path .
+   ```
+   *(This compiles and installs `zlint-lsp` onto your `$PATH` so Zed can launch it as a language server).*
 
 ## Configuration
 
