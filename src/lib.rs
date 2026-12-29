@@ -6,49 +6,91 @@ struct ZlintExtension {}
 
 const INLINE_PYTHON_SCRIPT: &str = r#"
 import sys, json, subprocess, os, urllib.parse
+
 zlint_bin = sys.argv[1] if len(sys.argv) > 1 else "zlint"
-def log(m): sys.stderr.write(f"[zlint-lsp] {m}\n"); sys.stderr.flush()
+
+def log(m):
+    sys.stderr.write(f"[zlint-lsp] {m}\n")
+    sys.stderr.flush()
+
 def read_msg():
-    line = sys.stdin.readline()
-    if not line: return None
-    if line.startswith("Content-Length:"):
-        try: length = int(line.split(":")[1].strip())
-        except: return None
-        sys.stdin.readline()
-        return json.loads(sys.stdin.read(length))
-    return None
+    header_line = sys.stdin.buffer.readline()
+    if not header_line:
+        return None
+
+    content_length = None
+    while header_line and header_line != b'\r\n' and header_line != b'\n':
+        if header_line.lower().startswith(b'content-length:'):
+            try:
+                content_length = int(header_line.split(b':')[1].strip())
+            except Exception:
+                pass
+        header_line = sys.stdin.buffer.readline()
+
+    if content_length is None:
+        return None
+
+    body = sys.stdin.buffer.read(content_length)
+    if len(body) < content_length:
+        return None
+
+    try:
+        return json.loads(body.decode('utf-8'))
+    except Exception as e:
+        log(f"JSON parse error: {e}")
+        return None
+
 def send_msg(msg):
-    c = json.dumps(msg)
-    sys.stdout.write(f"Content-Length: {len(c)}\r\n\r\n{c}")
-    sys.stdout.flush()
+    c = json.dumps(msg).encode('utf-8')
+    response = b'Content-Length: ' + str(len(c)).encode('ascii') + b'\r\n\r\n' + c
+    sys.stdout.buffer.write(response)
+    sys.stdout.buffer.flush()
+
 def lint_file(p):
     if not p or not os.path.exists(p): return []
-    try: res = subprocess.run([zlint_bin, "--format", "json", p], capture_output=True, text=True, timeout=10)
-    except Exception as e: log(f"Err: {e}"); return []
+    try:
+        res = subprocess.run([zlint_bin, "--format", "json", p], capture_output=True, text=True, timeout=10)
+    except Exception as e:
+        log(f"Err running zlint: {e}")
+        return []
+
     diags = []
     for line in res.stdout.splitlines():
         line = line.strip()
         if not line: continue
-        try: diag = json.loads(line)
-        except: continue
+        try:
+            diag = json.loads(line)
+        except Exception:
+            continue
+
         lvl = diag.get("level", "error")
         sev = 1 if lvl == "error" else 2
         msg = diag.get("message", "Error")
         code = diag.get("code")
         labels = diag.get("labels", [])
         primary = next((l for l in labels if l.get("primary")), labels[0] if labels else None)
+
         if primary:
-            s, e = primary.get("start", {"line":1,"column":1}), primary.get("end", {"line":1,"column":2})
-            rng = {"start": {"line": max(0, s["line"]-1), "character": max(0, s["column"]-1)}, "end": {"line": max(0, e["line"]-1), "character": max(0, e["column"]-1)}}
-        else: rng = {"start": {"line":0,"character":0}, "end": {"line":0,"character":0}}
+            s, e = primary.get("start", {"line": 1, "column": 1}), primary.get("end", {"line": 1, "column": 2})
+            rng = {
+                "start": {"line": max(0, s["line"] - 1), "character": max(0, s["column"] - 1)},
+                "end": {"line": max(0, e["line"] - 1), "character": max(0, e["column"] - 1)}
+            }
+        else:
+            rng = {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}
+
         d = {"range": rng, "severity": sev, "source": "zlint", "message": msg}
-        if code: d["code"] = code
+        if code:
+            d["code"] = code
         diags.append(d)
     return diags
+
 while True:
     try:
         msg = read_msg()
-        if msg is None: break
+        if msg is None:
+            break
+
         m, mid = msg.get("method"), msg.get("id")
         if m == "initialize":
             send_msg({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"textDocumentSync": 1}}})
@@ -56,12 +98,22 @@ while True:
             uri = msg.get("params", {}).get("textDocument", {}).get("uri", "")
             if uri.startswith("file://"):
                 path = urllib.parse.unquote(uri[7:])
-                if os.name == "nt" and path.startswith("/"): path = path[1:]
-                send_msg({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": lint_file(path)}})
+                if os.name == "nt" and path.startswith("/"):
+                    path = path[1:]
+                send_msg({
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": uri,
+                        "diagnostics": lint_file(path)
+                    }
+                })
         elif m == "shutdown":
             send_msg({"jsonrpc": "2.0", "id": mid, "result": None})
-        elif m == "exit": sys.exit(0)
-    except Exception as e: log(f"Loop err: {e}")
+        elif m == "exit":
+            sys.exit(0)
+    except Exception as e:
+        log(f"Loop err: {e}")
 "#;
 
 impl Extension for ZlintExtension {
