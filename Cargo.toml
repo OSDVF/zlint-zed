@@ -1,0 +1,16 @@
+[package]
+name = "zlint-zed"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "ZLint extension for the Zed code editor"
+repository = "https://github.com/DonIsaac/zlint"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+log = "0.4.22"
+zed_extension_api = "0.7.0"
+serde_json = "1.0"

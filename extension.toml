@@ -1,0 +1,12 @@
+authors = ["Don Isaac <https://github.com/DonIsaac>", "Zed Extension Author"]
+description = "ZLint support for the Zig programming language"
+id = "zlint"
+name = "ZLint"
+repository = "https://github.com/DonIsaac/zlint"
+schema_version = 1
+version = "0.0.1"
+
+[language_servers.zlint]
+name = "ZLint"
+language = "Zig"
+languages = ["Zig"]
