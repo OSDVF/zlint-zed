@@ -8,6 +8,7 @@ const INLINE_PYTHON_SCRIPT: &str = r#"
 import sys, json, subprocess, os, urllib.parse
 
 zlint_bin = sys.argv[1] if len(sys.argv) > 1 else "zlint"
+worktree_root = sys.argv[2] if len(sys.argv) > 2 else os.getcwd()
 
 def log(m):
     sys.stderr.write(f"[zlint-lsp] {m}\n")
@@ -47,9 +48,23 @@ def send_msg(msg):
     sys.stdout.buffer.flush()
 
 def lint_file(p):
-    if not p or not os.path.exists(p): return []
+    if not p or not os.path.exists(p):
+        log(f"File does not exist: {p}")
+        return []
+
+    log(f"Running zlint on {p} with cwd={worktree_root}")
     try:
-        res = subprocess.run([zlint_bin, "--format", "json", p], capture_output=True, text=True, timeout=10)
+        res = subprocess.run(
+            [zlint_bin, "--format", "json", p],
+            cwd=worktree_root,
+            capture_output=True,
+            text=True,
+            timeout=10
+        )
+        log(f"zlint exited with code {res.returncode}")
+        if res.stderr:
+            log(f"zlint stderr: {res.stderr}")
+        log(f"zlint stdout: {res.stdout}")
     except Exception as e:
         log(f"Err running zlint: {e}")
         return []
@@ -57,7 +72,8 @@ def lint_file(p):
     diags = []
     for line in res.stdout.splitlines():
         line = line.strip()
-        if not line: continue
+        if not line:
+            continue
         try:
             diag = json.loads(line)
         except Exception:
@@ -83,6 +99,8 @@ def lint_file(p):
         if code:
             d["code"] = code
         diags.append(d)
+
+    log(f"Produced {len(diags)} diagnostics for {p}")
     return diags
 
 while True:
@@ -92,6 +110,8 @@ while True:
             break
 
         m, mid = msg.get("method"), msg.get("id")
+        log(f"Received method: {m}")
+
         if m == "initialize":
             send_msg({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"textDocumentSync": 1}}})
         elif m in ["textDocument/didOpen", "textDocument/didSave"]:
@@ -100,12 +120,13 @@ while True:
                 path = urllib.parse.unquote(uri[7:])
                 if os.name == "nt" and path.startswith("/"):
                     path = path[1:]
+                diags = lint_file(path)
                 send_msg({
                     "jsonrpc": "2.0",
                     "method": "textDocument/publishDiagnostics",
                     "params": {
                         "uri": uri,
-                        "diagnostics": lint_file(path)
+                        "diagnostics": diags
                     }
                 })
         elif m == "shutdown":
@@ -149,12 +170,15 @@ impl Extension for ZlintExtension {
                 "Python 3 is required to run the ZLint language server wrapper.".to_string()
             })?;
 
+        let worktree_root = worktree.root_path();
+
         Ok(Command {
             command: python_path,
             args: vec![
                 "-c".to_string(),
                 INLINE_PYTHON_SCRIPT.to_string(),
                 zlint_bin,
+                worktree_root,
             ],
             env: Default::default(),
         })
