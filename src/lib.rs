@@ -1,16 +1,13 @@
+use std::env;
 use zed_extension_api::{
     self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
 };
 
-struct ZlintExtension {
-    cached_binary_path: Option<String>,
-}
+struct ZlintExtension {}
 
 impl Extension for ZlintExtension {
     fn new() -> Self {
-        Self {
-            cached_binary_path: None,
-        }
+        Self {}
     }
 
     fn language_server_command(
@@ -20,34 +17,36 @@ impl Extension for ZlintExtension {
     ) -> Result<Command> {
         let settings = LspSettings::for_worktree(language_server_id.as_ref(), worktree)?;
 
-        let binary_path = if let Some(ref binary) = settings.binary {
+        let zlint_path = if let Some(ref binary) = settings.binary {
             if let Some(ref path) = binary.path {
                 path.clone()
             } else {
-                worktree.which("zlint").ok_or_else(|| {
-                    "zlint binary not found in PATH. Please install zlint or configure its path in settings."
-                        .to_string()
-                })?
+                worktree
+                    .which("zlint")
+                    .unwrap_or_else(|| "zlint".to_string())
             }
         } else {
-            worktree.which("zlint").ok_or_else(|| {
-                "zlint binary not found in PATH. Please install zlint or configure its path in settings."
-                    .to_string()
-            })?
+            worktree
+                .which("zlint")
+                .unwrap_or_else(|| "zlint".to_string())
         };
 
-        self.cached_binary_path = Some(binary_path.clone());
+        let python_path = worktree
+            .which("python3")
+            .or_else(|| worktree.which("python"))
+            .ok_or_else(|| {
+                "Python 3 is required to run the ZLint language server wrapper.".to_string()
+            })?;
 
-        let mut args = vec![];
-        if let Some(ref binary) = settings.binary {
-            if let Some(ref arguments) = binary.arguments {
-                args = arguments.clone();
-            }
-        }
+        let script_path = env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join("zlint-lsp.py")
+            .to_string_lossy()
+            .to_string();
 
         Ok(Command {
-            command: binary_path,
-            args,
+            command: python_path,
+            args: vec![script_path, zlint_path],
             env: Default::default(),
         })
     }
