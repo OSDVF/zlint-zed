@@ -853,6 +853,8 @@ name = "zlint-zed"
 version = "0.0.1"
 dependencies = [
  "log",
+ "percent-encoding",
+ "serde",
  "serde_json",
  "zed_extension_api",
 ]
