@@ -1,6 +1,5 @@
 use zed_extension_api::{
-    self as zed, Command, Extension, LanguageServerId, Result, Worktree,
-    settings::LspSettings,
+    self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
 };
 
 struct ZlintExtension {}
@@ -48,7 +47,7 @@ def send_msg(msg):
     sys.stdout.buffer.write(response)
     sys.stdout.buffer.flush()
 
-def lint_path(p):
+def lint_path(p, suppress_unresolved=False):
     if not p or not os.path.exists(p):
         log(f"Path does not exist: {p}")
         return []
@@ -85,6 +84,14 @@ def lint_path(p):
         sev = 1 if lvl == "error" else 2
         msg = diag.get("message", "Error")
         code = diag.get("code")
+
+        # Suppress unresolved import / symbol errors when linting temporary buffer files
+        if suppress_unresolved:
+            if code and ("unresolved" in code.lower() or "import" in code.lower()):
+                continue
+            if "unresolved" in msg.lower() or "failed to resolve" in msg.lower():
+                continue
+
         labels = diag.get("labels", [])
         primary = next((l for l in labels if l.get("primary")), labels[0] if labels else None)
 
@@ -106,13 +113,12 @@ def lint_path(p):
     return diags
 
 def lint_content(file_uri, content):
-    # Write content to a temp file next to the original or in temp dir so zlint can analyze it with correct context
-    # Keeping extension as .zig if possible
     fd, temp_path = tempfile.mkstemp(suffix=".zig")
     try:
         os.write(fd, content.encode('utf-8'))
         os.close(fd)
-        diags = lint_path(temp_path)
+        # Suppress unresolved import errors for temporary buffers
+        diags = lint_path(temp_path, suppress_unresolved=True)
     finally:
         if os.path.exists(temp_path):
             try:
@@ -138,7 +144,8 @@ while True:
                 path = urllib.parse.unquote(uri[7:])
                 if os.name == "nt" and path.startswith("/"):
                     path = path[1:]
-                diags = lint_path(path)
+                # For saved / opened files on disk, we can lint the actual path directly without suppressing unresolved
+                diags = lint_path(path, suppress_unresolved=False)
                 send_msg({
                     "jsonrpc": "2.0",
                     "method": "textDocument/publishDiagnostics",
@@ -152,7 +159,6 @@ while True:
             uri = params.get("textDocument", {}).get("uri", "")
             changes = params.get("contentChanges", [])
             if uri.startswith("file://") and changes:
-                # textDocumentSync = 1 (Full sync), so changes[0]["text"] contains the entire file content
                 content = changes[0].get("text", "")
                 diags = lint_content(uri, content)
                 send_msg({
@@ -164,7 +170,7 @@ while True:
                     }
                 })
         elif m == "shutdown":
-            send_msg({"jsonrpc": "2.0", "id": mid, "result": None})
+            send_msg({"jsonrpc": "2.0", "id": mid, "result": null})
         elif m == "exit":
             sys.exit(0)
     except Exception as e:
@@ -187,16 +193,22 @@ impl Extension for ZlintExtension {
             if let Some(ref path) = binary.path {
                 path.clone()
             } else {
-                worktree.which("zlint").unwrap_or_else(|| "zlint".to_string())
+                worktree
+                    .which("zlint")
+                    .unwrap_or_else(|| "zlint".to_string())
             }
         } else {
-            worktree.which("zlint").unwrap_or_else(|| "zlint".to_string())
+            worktree
+                .which("zlint")
+                .unwrap_or_else(|| "zlint".to_string())
         };
 
         let python_path = worktree
             .which("python3")
             .or_else(|| worktree.which("python"))
-            .ok_or_else(|| "Python 3 is required to run the ZLint language server wrapper.".to_string())?;
+            .ok_or_else(|| {
+                "Python 3 is required to run the ZLint language server wrapper.".to_string()
+            })?;
 
         let worktree_root = worktree.root_path();
 
