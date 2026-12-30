@@ -1,11 +1,12 @@
 use zed_extension_api::{
-    self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
+    self as zed, Command, Extension, LanguageServerId, Result, Worktree,
+    settings::LspSettings,
 };
 
 struct ZlintExtension {}
 
 const INLINE_PYTHON_SCRIPT: &str = r#"
-import sys, json, subprocess, os, urllib.parse
+import sys, json, subprocess, os, urllib.parse, tempfile
 
 zlint_bin = sys.argv[1] if len(sys.argv) > 1 else "zlint"
 worktree_root = sys.argv[2] if len(sys.argv) > 2 else os.getcwd()
@@ -47,14 +48,13 @@ def send_msg(msg):
     sys.stdout.buffer.write(response)
     sys.stdout.buffer.flush()
 
-def lint_file(p):
+def lint_path(p):
     if not p or not os.path.exists(p):
-        log(f"File does not exist: {p}")
+        log(f"Path does not exist: {p}")
         return []
 
     log(f"Running zlint via stdin on {p} with root={worktree_root}")
     try:
-        # zlint takes root dir as positional argument and filepaths via stdin with --stdin (-S)
         res = subprocess.run(
             [zlint_bin, "--format", "json", "--stdin", worktree_root],
             input=p + "\n",
@@ -105,6 +105,22 @@ def lint_file(p):
     log(f"Produced {len(diags)} diagnostics for {p}")
     return diags
 
+def lint_content(file_uri, content):
+    # Write content to a temp file next to the original or in temp dir so zlint can analyze it with correct context
+    # Keeping extension as .zig if possible
+    fd, temp_path = tempfile.mkstemp(suffix=".zig")
+    try:
+        os.write(fd, content.encode('utf-8'))
+        os.close(fd)
+        diags = lint_path(temp_path)
+    finally:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except:
+                pass
+    return diags
+
 while True:
     try:
         msg = read_msg()
@@ -122,7 +138,23 @@ while True:
                 path = urllib.parse.unquote(uri[7:])
                 if os.name == "nt" and path.startswith("/"):
                     path = path[1:]
-                diags = lint_file(path)
+                diags = lint_path(path)
+                send_msg({
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": uri,
+                        "diagnostics": diags
+                    }
+                })
+        elif m == "textDocument/didChange":
+            params = msg.get("params", {})
+            uri = params.get("textDocument", {}).get("uri", "")
+            changes = params.get("contentChanges", [])
+            if uri.startswith("file://") and changes:
+                # textDocumentSync = 1 (Full sync), so changes[0]["text"] contains the entire file content
+                content = changes[0].get("text", "")
+                diags = lint_content(uri, content)
                 send_msg({
                     "jsonrpc": "2.0",
                     "method": "textDocument/publishDiagnostics",
@@ -155,22 +187,16 @@ impl Extension for ZlintExtension {
             if let Some(ref path) = binary.path {
                 path.clone()
             } else {
-                worktree
-                    .which("zlint")
-                    .unwrap_or_else(|| "zlint".to_string())
+                worktree.which("zlint").unwrap_or_else(|| "zlint".to_string())
             }
         } else {
-            worktree
-                .which("zlint")
-                .unwrap_or_else(|| "zlint".to_string())
+            worktree.which("zlint").unwrap_or_else(|| "zlint".to_string())
         };
 
         let python_path = worktree
             .which("python3")
             .or_else(|| worktree.which("python"))
-            .ok_or_else(|| {
-                "Python 3 is required to run the ZLint language server wrapper.".to_string()
-            })?;
+            .ok_or_else(|| "Python 3 is required to run the ZLint language server wrapper.".to_string())?;
 
         let worktree_root = worktree.root_path();
 
