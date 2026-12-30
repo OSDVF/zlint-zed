@@ -4,7 +4,7 @@ version = "0.0.1"
 edition = "2024"
 license = "MIT"
 description = "ZLint extension for the Zed code editor"
-repository = "https://github.com/DonIsaac/zlint"
+repository = "https://github.com/OSDVF/zlint-zed"
 publish = false
 
 [lib]

@@ -1,3 +1,9 @@
+/**
+ * zlint-zed  Copyright (C) Ondřej Sabela
+ * This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+ * This is free software, and you are welcome to redistribute it
+ * under certain conditions;
+ */
 use zed_extension_api::{
     self as zed, Command, Extension, LanguageServerId, Result, Worktree, settings::LspSettings,
 };
