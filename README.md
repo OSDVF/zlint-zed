@@ -17,23 +17,12 @@ This Zed extension integrates ZLint into the [Zed code editor](https://zed.dev).
      ```
 
 2. Install the extension in Zed.
-
-## Configuration
-
-You can configure ZLint in your Zed `settings.json`:
-
-```json
-{
-  "lsp": {
-    "zlint": {
-      "binary": {
-        "path": "zlint",
-        "arguments": []
-      }
-    }
-  }
-}
-```
+> TODO now the extension is not ready to be published, but you can use it as dev extension
+- Open Extensions page in Zed
+- Click `Install Dev Extension` button at the top right corner of the page
+- Select the folder with this cloned repo
+- Zed will compile the extension for you
+- Restart all language servers in Zed
 
 ### Project Configuration (`zlint.json`)
 
